@@ -121,9 +121,9 @@ p { margin: 0; }
 .pillars-strip a { display: block; padding: 22px 24px 30px 0; text-decoration: none; }
 .pillars-strip a + a { padding-left: 24px; border-left: 1px solid rgba(18,19,24,.25); }
 .pillars-strip .num { font: 700 .82rem var(--font-text); letter-spacing: .22em; }
-.pillars-strip h3 { font-size: 1.15rem; margin: 6px 0 4px; }
+.pillars-strip .pillar-title { display: block; font: 700 1.15rem/1.25 var(--font-text); margin: 6px 0 4px; }
 .pillars-strip p { font-size: .95rem; }
-.pillars-strip a:hover h3 { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 2px; }
+.pillars-strip a:hover .pillar-title { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 2px; }
 
 /* ---------- Sections ---------- */
 .section { padding: clamp(84px, 11vw, 136px) 0; position: relative; }

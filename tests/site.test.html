@@ -182,6 +182,80 @@ test('after sending, the submit button disappears so the enquiry is not sent twi
   eq(win.getComputedStyle(btn).display, 'none', 'submit button display');
 });
 
+/* ---------- SEO ---------- */
+const SITE_URL = 'https://bitzz-media.onrender.com/';
+const meta = (doc, sel) => (doc.querySelector(sel) || {}).content || '';
+
+test('title names the service buyers search for', async ({ doc }) => {
+  assert(/digital marketing/i.test(doc.title), `title should mention "digital marketing": ${doc.title}`);
+  assert(doc.title.length <= 60, `title too long (${doc.title.length})`);
+});
+
+test('meta description fits in search results (120-160 characters)', async ({ doc }) => {
+  const d = meta(doc, 'meta[name="description"]');
+  assert(d.length >= 120 && d.length <= 160, `description is ${d.length} characters`);
+});
+
+test('page declares its canonical URL', async ({ doc }) => {
+  eq((doc.querySelector('link[rel="canonical"]') || {}).href, SITE_URL, 'canonical');
+});
+
+test('shared links get a title and preview image (Open Graph)', async ({ doc }) => {
+  assert(meta(doc, 'meta[property="og:title"]'), 'og:title missing');
+  assert(meta(doc, 'meta[property="og:description"]'), 'og:description missing');
+  eq(meta(doc, 'meta[property="og:url"]'), SITE_URL, 'og:url');
+  const img = meta(doc, 'meta[property="og:image"]');
+  assert(img.startsWith(SITE_URL), `og:image should be an absolute site URL: ${img}`);
+});
+
+test('the preview image and app icon files exist', async () => {
+  for (const f of ['og-image.png', 'apple-touch-icon.png']) {
+    const r = await fetch('../' + f, { cache: 'no-store' });
+    eq(r.status, 200, f);
+    assert((r.headers.get('content-type') || '').includes('image/png'), `${f} should be a PNG`);
+  }
+});
+
+test('structured data identifies the business with its real contact details', async ({ doc }) => {
+  const blocks = [...doc.querySelectorAll('script[type="application/ld+json"]')];
+  eq(blocks.length, 1, 'JSON-LD blocks');
+  const data = JSON.parse(blocks[0].textContent);
+  eq(data['@type'], 'ProfessionalService', '@type');
+  eq(data.name, 'BITZZ Media', 'name');
+  eq(data.url, SITE_URL, 'url');
+  eq(data.telephone, '+91-7990378401', 'telephone (must match the WhatsApp number on the page)');
+  const pagePhone = doc.querySelector('a.whatsapp-fab').href.replace(/\D/g, '');
+  eq(data.telephone.replace(/\D/g, ''), pagePhone, 'schema phone vs page phone');
+});
+
+test('the line above the headline says what the agency does', async ({ doc }) => {
+  const label = doc.querySelector('.hero .label').textContent;
+  assert(/digital marketing/i.test(label), `hero label: ${label}`);
+});
+
+test('headings never skip a level (no h3 before the first h2)', async ({ doc }) => {
+  const levels = [...doc.querySelectorAll('h1,h2,h3,h4,h5,h6')].map(h => +h.tagName[1]);
+  let prev = 0;
+  for (const l of levels) { assert(l <= prev + 1, `jumped from h${prev} to h${l}`); prev = l; }
+});
+
+test('robots.txt allows crawling, hides the tests folder and points to the sitemap', async () => {
+  const r = await fetch('../robots.txt', { cache: 'no-store' });
+  eq(r.status, 200, 'robots.txt status');
+  const t = await r.text();
+  assert(/User-agent:\s*\*/i.test(t), 'User-agent: * group');
+  assert(/Disallow:\s*\/tests\//i.test(t), 'tests folder disallowed');
+  assert(t.includes(`Sitemap: ${SITE_URL}sitemap.xml`), 'sitemap line');
+});
+
+test('sitemap.xml lists the homepage', async () => {
+  const r = await fetch('../sitemap.xml', { cache: 'no-store' });
+  eq(r.status, 200, 'sitemap status');
+  const xml = new DOMParser().parseFromString(await r.text(), 'application/xml');
+  assert(!xml.querySelector('parsererror'), 'sitemap is valid XML');
+  eq([...xml.getElementsByTagName('loc')].map(l => l.textContent).join(','), SITE_URL, 'sitemap URLs');
+});
+
 /* ---------- Layout & misc ---------- */
 test('no sideways scrolling on a 375px phone', async ({ doc, win }) => {
   eq(doc.documentElement.scrollWidth, doc.documentElement.clientWidth, 'page width vs visible width');
