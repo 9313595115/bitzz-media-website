@@ -22,7 +22,11 @@
   };
   toggle.addEventListener('click', () => setMenu(!links.classList.contains('open')));
   links.addEventListener('click', (e) => { if (e.target.closest('a')) setMenu(false); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setMenu(false); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !links.classList.contains('open')) return;
+    setMenu(false);
+    toggle.focus();
+  });
 
   // Active nav link
   const navAnchors = [...links.querySelectorAll('a[href^="#"]')];
@@ -60,12 +64,14 @@
     });
   }));
 
-  // Lead form validation (no backend yet: shows a confirmation only)
+  // Lead form: validate, then send the enquiry through WhatsApp
+  const WHATSAPP_NUMBER = '917990378401';
   const form = document.getElementById('lead-form');
   const rules = {
     name: v => v.trim().length >= 2 || 'Please enter your name.',
     company: v => v.trim().length >= 2 || 'Please enter your business name.',
-    phone: v => /^[+]?[\d\s-]{10,15}$/.test(v.trim()) || 'Please enter a 10-digit mobile number.',
+    // Indian mobile: optional +91 / 91 / 0, then 10 digits starting 6-9; spaces and dashes allowed
+    phone: v => /^(\+?91|0)?[6-9]\d{9}$/.test(v.replace(/[\s-]/g, '')) || 'Please enter a 10-digit mobile number.',
     email: v => v.trim() === '' || /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim()) || 'Please check the email, like name@company.com.',
     business: v => v !== '' || 'Please choose what your business does.',
   };
@@ -92,17 +98,30 @@
     const results = names.map(validateField);
     const firstBad = names[results.indexOf(false)];
     if (firstBad) { form.elements[firstBad].focus(); return; }
-    const btn = form.querySelector('button[type="submit"]');
-    btn.classList.add('is-loading');
-    btn.firstChild.textContent = 'Sending… ';
-    setTimeout(() => {
-      btn.hidden = true;
-      form.querySelector('.form-note').hidden = true;
-      const ok = form.querySelector('.form-success');
-      ok.hidden = false;
-      ok.setAttribute('tabindex', '-1');
-      ok.focus();
-    }, 900);
+
+    // No backend: hand the enquiry to WhatsApp, pre-filled. Opened inside the
+    // click so pop-up blockers allow it.
+    const val = (n) => form.elements[n].value.trim();
+    const needs = [...form.querySelectorAll('input[name="need"]:checked')]
+      .map(box => box.parentElement.textContent.trim());
+    const lines = [
+      'Hi BITZZ Media, I would like a discovery call.',
+      `Name: ${val('name')}`,
+      `Business: ${val('company')}`,
+      `Phone: ${val('phone')}`,
+      val('email') && `Email: ${val('email')}`,
+      `What we do: ${val('business')}`,
+      needs.length && `Interested in: ${needs.join(', ')}`,
+      val('message') && `Message: ${val('message')}`,
+    ].filter(Boolean);
+    window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(lines.join('\n'))}`, '_blank', 'noopener');
+
+    form.querySelector('button[type="submit"]').hidden = true;
+    form.querySelector('.form-note').hidden = true;
+    const ok = form.querySelector('.form-success');
+    ok.hidden = false;
+    ok.setAttribute('tabindex', '-1');
+    ok.focus();
   });
 
   document.getElementById('year').textContent = new Date().getFullYear();

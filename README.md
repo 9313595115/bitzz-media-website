@@ -32,6 +32,10 @@ Current work (Eagle Sign & CNC) · Measuring success · Team · FAQ · Contact f
 
 ## Before going live
 
-- The contact form validates but does not send yet; connect it to email or a CRM.
-- LinkedIn and YouTube links are placeholders; the Instagram handle `bitzzmedia` comes from the playbook mock-up.
+- The contact form opens WhatsApp (+91 79903 78401) with the enquiry pre-filled; the visitor presses Send. Connect it to email or a CRM later if you want leads stored automatically.
+- LinkedIn and YouTube icons were removed until real pages exist; the Instagram handle `bitzzmedia` comes from the playbook mock-up.
 - Prices on the site (W1 ₹25,000 · M1 ₹25,000/mo · M2 ₹7,000/mo · M3 ₹5,000/mo · bundle ₹37,000/mo · F1 from ₹45,000) come from the Eagle Sign & CNC proposal; update them in the Packages section of `index.html` if your rates change.
+
+## Tests
+
+Run `node serve.js`, then open http://localhost:5173/tests/site.test.html. It loads the real page and checks links, the mobile menu, package buttons, form validation, WhatsApp hand-off and mobile/tablet overflow.

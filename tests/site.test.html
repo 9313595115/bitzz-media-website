@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>BITZZ site tests</title>
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; margin: 20px; }
+  .pass { color: #067647; } .fail { color: #B42318; font-weight: 700; }
+  #frames { position: absolute; left: -10000px; top: 0; }
+</style>
+</head>
+<body>
+<h1>BITZZ site tests</h1>
+<p id="summary">Running…</p>
+<ol id="results"></ol>
+<div id="frames"></div>
+<script>
+// Browser test runner: loads the real page in an iframe for each test.
+const SITE = '../index.html';
+const WA_NUMBER = '917990378401';
+const tests = [];
+const test = (name, fn, opts = {}) => tests.push({ name, fn, opts });
+
+function assert(cond, msg) { if (!cond) throw new Error(msg); }
+function eq(actual, expected, msg) {
+  if (actual !== expected) throw new Error(`${msg}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+}
+const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
+
+function loadPage(width = 1280, height = 900) {
+  return new Promise((resolve, reject) => {
+    const f = document.createElement('iframe');
+    f.style.width = width + 'px'; f.style.height = height + 'px'; f.style.border = '0';
+    f.onload = () => {
+      const w = f.contentWindow;
+      // Record window.open calls instead of opening real tabs (WhatsApp is external).
+      w.__opened = [];
+      w.open = (url, target, features) => { w.__opened.push({ url, target, features }); return {}; };
+      setTimeout(() => resolve({ frame: f, win: w, doc: f.contentDocument }), 150);
+    };
+    f.onerror = reject;
+    f.src = SITE + '?t=' + Math.random();
+    document.getElementById('frames').appendChild(f);
+  });
+}
+
+function fill(doc, values) {
+  const form = doc.getElementById('lead-form');
+  for (const [k, v] of Object.entries(values)) {
+    const el = form.elements[k];
+    el.value = v;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  return form;
+}
+function submit(doc) {
+  const form = doc.getElementById('lead-form');
+  form.querySelector('button[type="submit"]').click();
+}
+const VALID = { name: 'Asha Mehta', company: 'Mehta Steel', phone: '98765 43210', email: 'asha@mehtasteel.in', business: 'Manufacturing / CNC / fabrication' };
+
+/* ---------- Links ---------- */
+test('every in-page link points to an element that exists', async ({ doc }) => {
+  const missing = [...doc.querySelectorAll('a[href^="#"]')]
+    .map(a => a.getAttribute('href'))
+    .filter(h => h.length > 1 && !doc.getElementById(h.slice(1)));
+  eq(missing.join(', '), '', 'Links to missing sections');
+});
+
+test('no link is a dead "#" placeholder', async ({ doc }) => {
+  const dead = [...doc.querySelectorAll('a')].filter(a => a.getAttribute('href') === '#' || !a.getAttribute('href'));
+  eq(dead.map(a => a.getAttribute('aria-label') || a.textContent.trim()).join(', '), '', 'Dead links');
+});
+
+test('links that open a new tab use rel="noopener"', async ({ doc }) => {
+  const bad = [...doc.querySelectorAll('a[target="_blank"]')].filter(a => !/noopener/.test(a.rel));
+  eq(bad.length, 0, 'target=_blank links without noopener');
+});
+
+/* ---------- Mobile menu ---------- */
+test('menu button opens the mobile menu', async ({ doc }) => {
+  const t = doc.querySelector('.menu-toggle');
+  t.click();
+  eq(t.getAttribute('aria-expanded'), 'true', 'aria-expanded after click');
+  assert(doc.getElementById('nav-links').classList.contains('open'), 'nav should have .open');
+}, { width: 375 });
+
+test('Escape closes the open menu and returns focus to the menu button', async ({ doc, win }) => {
+  const t = doc.querySelector('.menu-toggle');
+  t.click();
+  doc.querySelector('#nav-links a').focus();
+  doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  eq(t.getAttribute('aria-expanded'), 'false', 'aria-expanded after Escape');
+  eq(doc.activeElement, t, 'focus after Escape');
+}, { width: 375 });
+
+test('tapping a menu link closes the menu', async ({ doc }) => {
+  doc.querySelector('.menu-toggle').click();
+  doc.querySelector('#nav-links a[href="#process"]').click();
+  assert(!doc.getElementById('nav-links').classList.contains('open'), 'menu should be closed');
+  assert(!doc.body.classList.contains('menu-locked'), 'page scroll should be unlocked');
+}, { width: 375 });
+
+/* ---------- Packages ---------- */
+test('"Ask about W1" ticks the catalogue website option in the form', async ({ doc }) => {
+  doc.querySelector('[data-pkg="W1"]').click();
+  assert(doc.querySelector('input[name="need"][value="W1"]').checked, 'W1 should be checked');
+});
+
+test('growth plan button ticks social, SEO and ads', async ({ doc }) => {
+  doc.querySelector('[data-pkg="M1,M2,M3"]').click();
+  const checked = [...doc.querySelectorAll('input[name="need"]:checked')].map(i => i.value).join(',');
+  eq(checked, 'M1,M2,M3', 'checked services');
+});
+
+/* ---------- Form validation ---------- */
+const phoneCase = (value, shouldPass) => test(`phone "${value}" is ${shouldPass ? 'accepted' : 'rejected'}`, async ({ doc }) => {
+  fill(doc, { ...VALID, phone: value });
+  submit(doc);
+  const invalid = doc.getElementById('phone').closest('.field').classList.contains('invalid');
+  eq(invalid, !shouldPass, `phone field invalid state for "${value}"`);
+});
+phoneCase('98765 43210', true);
+phoneCase('+91 98765 43210', true);
+phoneCase('+919876543210', true);
+phoneCase('098765-43210', true);
+phoneCase('----------', false);
+phoneCase('12345', false);
+phoneCase('1234567890123', false);
+phoneCase('9876543210 ext', false);
+
+test('submitting an empty form shows errors and focuses the name field', async ({ doc, win }) => {
+  submit(doc);
+  eq(doc.activeElement.id, 'name', 'focused field');
+  assert(doc.getElementById('name-error').textContent.length > 0, 'name error shown');
+  assert(doc.getElementById('business-error').textContent.length > 0, 'business error shown');
+  eq(win.__opened.length, 0, 'nothing should be sent');
+});
+
+test('a bad email is rejected but an empty email is allowed', async ({ doc }) => {
+  fill(doc, { ...VALID, email: 'asha@' });
+  submit(doc);
+  assert(doc.getElementById('email').closest('.field').classList.contains('invalid'), 'bad email flagged');
+  fill(doc, { ...VALID, email: '' });
+  submit(doc);
+  assert(!doc.getElementById('email').closest('.field').classList.contains('invalid'), 'empty email allowed');
+});
+
+/* ---------- Form delivery ---------- */
+test('a valid enquiry is sent to the BITZZ WhatsApp number with the details filled in', async ({ doc, win }) => {
+  fill(doc, { ...VALID, message: 'Need a catalogue site' });
+  doc.querySelector('input[name="need"][value="W1"]').checked = true;
+  submit(doc);
+  eq(win.__opened.length, 1, 'window.open calls');
+  const url = new URL(win.__opened[0].url);
+  eq(url.origin + url.pathname, `https://wa.me/${WA_NUMBER}`, 'WhatsApp target');
+  const text = url.searchParams.get('text') || '';
+  for (const part of ['Asha Mehta', 'Mehta Steel', '98765 43210', 'asha@mehtasteel.in', 'Manufacturing / CNC / fabrication', 'Catalogue website', 'Need a catalogue site']) {
+    assert(text.includes(part), `message should include "${part}" — got: ${text}`);
+  }
+});
+
+test('the enquiry is opened right away, during the click (so pop-up blockers allow it)', async ({ doc, win }) => {
+  fill(doc, VALID);
+  submit(doc);
+  eq(win.__opened.length, 1, 'window.open calls immediately after submit');
+});
+
+test('after sending, the visitor sees a confirmation with an email fallback', async ({ doc }) => {
+  fill(doc, VALID);
+  submit(doc);
+  await tick(50);
+  const ok = doc.querySelector('.form-success');
+  assert(!ok.hidden, 'confirmation visible');
+  assert(ok.querySelector('a[href^="mailto:"]'), 'confirmation offers an email fallback link');
+});
+
+test('after sending, the submit button disappears so the enquiry is not sent twice', async ({ doc, win }) => {
+  fill(doc, VALID);
+  submit(doc);
+  const btn = doc.querySelector('#lead-form button[type="submit"]');
+  eq(win.getComputedStyle(btn).display, 'none', 'submit button display');
+});
+
+/* ---------- Layout & misc ---------- */
+test('no sideways scrolling on a 375px phone', async ({ doc, win }) => {
+  eq(doc.documentElement.scrollWidth, doc.documentElement.clientWidth, 'page width vs visible width');
+}, { width: 375, height: 812 });
+
+test('no sideways scrolling on a 768px tablet', async ({ doc, win }) => {
+  eq(doc.documentElement.scrollWidth, doc.documentElement.clientWidth, 'page width vs visible width');
+}, { width: 768, height: 1024 });
+
+test('footer shows the current year', async ({ doc }) => {
+  eq(doc.getElementById('year').textContent, String(new Date().getFullYear()), 'year');
+});
+
+test('decorative icons inside links and buttons are hidden from screen readers', async ({ doc }) => {
+  const exposed = [...doc.querySelectorAll('a svg, button svg')].filter(s => !s.closest('[aria-hidden="true"]'));
+  eq(exposed.length, 0, 'SVG icons without aria-hidden');
+});
+
+/* ---------- Runner ---------- */
+(async () => {
+  const list = document.getElementById('results');
+  let passed = 0; const failures = [];
+  for (const t of tests) {
+    const li = document.createElement('li');
+    let ctx;
+    try {
+      ctx = await loadPage(t.opts.width, t.opts.height);
+      await t.fn(ctx);
+      li.className = 'pass'; li.textContent = '✔ ' + t.name; passed++;
+    } catch (e) {
+      li.className = 'fail'; li.textContent = '✘ ' + t.name + ' — ' + e.message; failures.push(t.name + ' — ' + e.message);
+    } finally {
+      if (ctx) ctx.frame.remove();
+    }
+    list.appendChild(li);
+  }
+  const summary = `${passed}/${tests.length} passed`;
+  document.getElementById('summary').textContent = summary;
+  window.__testResults = { passed, total: tests.length, failures };
+})();
+</script>
+</body>
+</html>
